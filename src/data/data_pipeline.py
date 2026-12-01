@@ -12,16 +12,22 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
+# 1. IMPORTS
 
-import numpy as np
-import pandas as pd
+from dataclasses import dataclass  # lightweight container for the split
+from pathlib import Path           # OS-independent file paths
 
+import numpy as np                 # arrays and id remapping
+import pandas as pd                # tabular data handling
+
+
+# 2. LOCATING AND LOADING THE RAW DATA
 
 def find_data_dir(start: Path | None = None) -> Path:
     """Search upward for a folder named 05_DATASETS (same trick as your notebook)."""
+    # Start from the given folder, or from the current working directory
     cwd = start or Path.cwd()
+    # Check the folder itself, then each parent, until 05_DATASETS is found
     for p in [cwd, *cwd.parents]:
         if (p / "05_DATASETS").exists():
             return p / "05_DATASETS"
@@ -29,6 +35,10 @@ def find_data_dir(start: Path | None = None) -> Path:
 
 
 def load_ml1m(data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Read the MovieLens 1M ratings and movies files into two dataframes."""
+    # The .dat files have no header and use the multi-character separator "::",
+    # which requires the python parser engine. latin-1 avoids decoding errors
+    # on movie titles that contain non-UTF-8 characters.
     ratings = pd.read_csv(
         data_dir / "ratings.dat",
         sep="::",
@@ -46,9 +56,14 @@ def load_ml1m(data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     return ratings, movies
 
 
+# 3. IMPLICIT FEEDBACK
+
 def to_implicit(ratings: pd.DataFrame, threshold: int | None = 4) -> pd.DataFrame:
     """Keep only positive interactions. threshold=None -> every rating counts as a positive."""
+    # Keep ratings >= threshold (or everything if no threshold is given)
     out = ratings if threshold is None else ratings[ratings["rating"] >= threshold]
+    # Drop the rating value (only "user interacted with movie" matters now),
+    # remove duplicate (user, movie) pairs, and return an independent copy
     return (
         out[["user_id", "movie_id", "timestamp"]]
         .drop_duplicates(["user_id", "movie_id"])
@@ -56,10 +71,14 @@ def to_implicit(ratings: pd.DataFrame, threshold: int | None = 4) -> pd.DataFram
     )
 
 
+# 4. SPLIT CONTAINER
+
 @dataclass
 class Split:
-    n_users: int
-    n_items: int
+    """Everything a model needs: sizes, train pairs, held-out items, id mappings."""
+
+    n_users: int  # number of users kept after filtering
+    n_items: int  # number of distinct items kept
     train: (
         pd.DataFrame
     )  # columns: user, item (contiguous ids), ordered by time per user
@@ -69,38 +88,53 @@ class Split:
     user_ids: np.ndarray  # user_ids[u] = original user_id of user u
 
     def stats(self) -> dict:
+        """Summary numbers used to validate the split (size, density, cold items)."""
+        # Items that appear at least once in training
         train_items = set(self.train["item"].unique())
         return {
             "users": self.n_users,
             "items": self.n_items,
             "train_interactions": len(self.train),
+            # Density = filled cells / all cells of the user-item matrix, in percent
             "density_%": 100 * len(self.train) / (self.n_users * self.n_items),
+            # Cold items: held-out items never seen during training
             "cold_val_items": int(sum(i not in train_items for i in self.val)),
             "cold_test_items": int(sum(i not in train_items for i in self.test)),
         }
 
 
+# 5. LEAVE-ONE-OUT SPLIT
+
 def leave_one_out_split(interactions: pd.DataFrame, min_interactions: int = 3) -> Split:
+    """Per user: last interaction -> test, second-last -> validation, rest -> train."""
+    # Sort chronologically per user. Ties on timestamp are broken by movie_id
+    # so the split is deterministic; mergesort is a stable sort.
     df = interactions.sort_values(
         ["user_id", "timestamp", "movie_id"], kind="mergesort"
     )
 
-    # drop users without enough history
+    # --- Step 1: drop users without enough history ---
+    # Each user needs at least 1 train, 1 validation and 1 test interaction
     counts = df.groupby("user_id")["movie_id"].transform("size")
     df = df[counts >= min_interactions].copy()
     if df.empty:
         raise ValueError("No user has enough interactions")
 
-    # contiguous ids
+    # --- Step 2: remap ids to contiguous integers ---
+    # Original ids have gaps; embedding tables and matrices need 0..n-1.
+    # searchsorted on the sorted unique ids gives each id its position.
     user_ids = np.sort(df["user_id"].unique())
     item_ids = np.sort(df["movie_id"].unique())
     df["user"] = np.searchsorted(user_ids, df["user_id"].to_numpy())
     df["item"] = np.searchsorted(item_ids, df["movie_id"].to_numpy())
 
+    # --- Step 3: split by position from the end of each user's history ---
     # rank from the end of each user's history: 0 = last, 1 = second-last
     rank_from_end = df.groupby("user").cumcount(ascending=False)
+    # Sorting by user makes val[u] / test[u] line up with user id u
     test_rows = df[rank_from_end == 0].sort_values("user")
     val_rows = df[rank_from_end == 1].sort_values("user")
+    # Everything older than the last two interactions is training data
     train = df[rank_from_end >= 2][["user", "item"]].reset_index(drop=True)
 
     return Split(
@@ -114,20 +148,29 @@ def leave_one_out_split(interactions: pd.DataFrame, min_interactions: int = 3) -
     )
 
 
+# 6. END-TO-END ENTRY POINT
+
 def build_dataset(
     data_dir: Path | None = None, threshold: int | None = 4
 ) -> tuple[Split, pd.DataFrame]:
+    """Run the full pipeline: load -> implicit feedback -> split. Returns (split, movies)."""
+    # If no folder is given, look for 05_DATASETS automatically
     ratings, movies = load_ml1m(data_dir or find_data_dir())
     split = leave_one_out_split(to_implicit(ratings, threshold))
     return split, movies
 
 
+# 7. COMMAND-LINE USAGE
+
+# Example: python data_pipeline.py --threshold 4
 if __name__ == "__main__":
     import argparse
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--threshold", type=int, default=4, help="0 = use all ratings")
     args = ap.parse_args()
+    # `args.threshold or None` turns 0 into None (= keep all ratings)
     s, _ = build_dataset(threshold=args.threshold or None)
+    # Print each statistic; floats get 3 decimals
     for k, v in s.stats().items():
         print(f"{k:>20}: {v:.3f}" if isinstance(v, float) else f"{k:>20}: {v}")
