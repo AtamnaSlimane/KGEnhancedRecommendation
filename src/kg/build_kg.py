@@ -32,7 +32,7 @@ from datetime import date
 
 import requests
 
-from src.utils.config import DATA_DIR
+from src.config import DATA_DIR
 
 SPARQL = "https://query.wikidata.org/sparql"
 UA = "ml1m-kg-linker/0.1 (research; contact: atamnamedslimane@gmail.com)"  # set a real contact
