@@ -29,6 +29,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
+from pathlib import Path
 
 import requests
 
@@ -993,12 +994,9 @@ if __name__ == "__main__":
         help="path to KB4Rec Linkage/ml2fb.txt (validate only)",
     )
     a = p.parse_args()
-    {
-        "link": cmd_link,
-        "sample": cmd_sample,
-        "score": cmd_score,
-        "validate": cmd_validate,
-        "diagnose": cmd_diagnose,
-        "build": cmd_build,
-        "selftest": cmd_selftest,
-    }[a.cmd](a)
+
+    a.out = Path(a.out)
+    if not a.out.is_absolute():
+        a.out = DATA_DIR / a.out
+
+    a.out.mkdir(parents=True, exist_ok=True)
