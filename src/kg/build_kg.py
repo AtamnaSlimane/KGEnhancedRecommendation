@@ -32,6 +32,8 @@ from datetime import date
 
 import requests
 
+from src.utils.config import DATA_DIR
+
 SPARQL = "https://query.wikidata.org/sparql"
 UA = "ml1m-kg-linker/0.1 (research; contact: atamnamedslimane@gmail.com)"  # set a real contact
 ARTICLES = [
@@ -492,7 +494,7 @@ SELECT ?f ?lab ?t ?tr ?d ?dr ?sl WHERE {{
 # ----------------------------------------------------------------- link
 def cmd_link(a):
     os.makedirs(a.out, exist_ok=True)
-    movies = read_movies(a.ml)
+    movies = read_movies(DATA_DIR)
     parsed = {mid: parse_ml_title(t) for mid, t, _ in movies}
     years = sorted({y for y, _ in parsed.values() if y})
     index = defaultdict(dict)  # (norm_title, year) -> {qid: (label, sitelinks)}
@@ -574,7 +576,7 @@ def cmd_link(a):
     with open(os.path.join(a.out, "links.json"), "w") as f:
         json.dump(links, f, indent=1)
 
-    cnt = rating_counts(a.ml) or Counter()
+    cnt = rating_counts(DATA_DIR) or Counter()
     by_title = defaultdict(set)  # normalized title -> years it exists in the index
     for t, yy in index:
         by_title[t].add(yy)
@@ -798,8 +800,8 @@ def cmd_validate(a):
 
 # ----------------------------------------------------------------- build KG
 def cmd_build(a):
-    movies = read_movies(a.ml)
-    cnt = rating_counts(a.ml) or Counter()
+    movies = read_movies(DATA_DIR)
+    cnt = rating_counts(DATA_DIR) or Counter()
     if cnt:  # KG over the 3,706 rated movies, not all 3,883 catalogue entries
         movies = [m_ for m_ in movies if m_[0] in cnt]
     links = json.load(open(os.path.join(a.out, "links.json")))
@@ -954,7 +956,6 @@ if __name__ == "__main__":
             "selftest",
         ],
     )
-    p.add_argument("--ml", default="ml-1m")
     p.add_argument("--out", default="out")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument(
