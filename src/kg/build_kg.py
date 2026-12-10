@@ -1000,3 +1000,23 @@ if __name__ == "__main__":
         a.out = DATA_DIR / a.out
 
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.cmd == "link":
+        cmd_link(a)
+
+    elif a.cmd == "sample":
+        cmd_sample(a)
+
+    elif a.cmd == "score":
+        cmd_score(a)
+
+    elif a.cmd == "validate":
+        cmd_validate(a)
+
+    elif a.cmd == "build":
+        cmd_build(a)
+
+    elif a.cmd == "diagnose":
+        cmd_diagnose(a)
+
+    elif a.cmd == "selftest":
+        cmd_selftest(a)
