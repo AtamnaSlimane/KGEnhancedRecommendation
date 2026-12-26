@@ -29,7 +29,15 @@ def export_demo(
 ):
     out = pathlib.Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    S = np.load(scores_npz)
+    # one .npz path or a list of them (e.g. LightGCN scores are saved separately)
+    paths = [scores_npz] if isinstance(scores_npz, (str, pathlib.Path)) else scores_npz
+    S = {}
+    for p in paths:
+        with np.load(p) as z:
+            S.update({n: z[n] for n in z.files if n in models})
+    missing = [n for n in models if n not in S]
+    if missing:
+        raise KeyError(f"no scores for {missing} in {[str(p) for p in paths]}")
     seen = (train + val).tocsr()  # history at test time
     test_item = np.asarray(test.argmax(1)).ravel()
     n_users = train.shape[0]
@@ -38,6 +46,8 @@ def export_demo(
     arrays = {}
     for k, name in enumerate(models):
         sc = np.array(S[name], dtype=np.float32)
+        if sc.shape != train.shape:
+            raise ValueError(f"{name}: scores are {sc.shape}, expected {train.shape}")
         sc[rows, cols] = -np.inf  # never recommend seen items
         top = np.argpartition(-sc, topk, axis=1)[:, :topk]
         order = np.argsort(-np.take_along_axis(sc, top, 1), axis=1)
@@ -46,7 +56,8 @@ def export_demo(
         arrays[f"rank_{k}"] = (
             (sc > t[:, None]).sum(1).astype(np.int32)
         )  # 0-based rank of held-out item
-        print(f"  exported {name}")
+        hit = arrays[f"rank_{k}"] < 10  # should match the test recall@10 in your table
+        print(f"  exported {name:<16} test recall@10 = {hit.mean():.4f}")
     np.savez_compressed(out / "recs.npz", **arrays)
 
     # entity names: tab-separated, no header: id, type, name (movies have an empty name)

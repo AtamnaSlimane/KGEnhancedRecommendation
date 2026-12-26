@@ -98,7 +98,9 @@ st.sidebar.button(
 user = int(st.sidebar.number_input("User index", 0, n_users - 1, key="user"))
 models = meta["models"]
 base = st.sidebar.selectbox(
-    "Baseline", models, index=models.index("BPR-MF") if "BPR-MF" in models else 0
+    "Baseline",
+    models,
+    index=next((models.index(m) for m in ("LightGCN", "BPR-MF") if m in models), 0),
 )
 kg_default = next((m for m in ("KGAT w/o actor", "KGAT") if m in models), models[-1])
 kgm = st.sidebar.selectbox("KG model", models, index=models.index(kg_default))
@@ -167,15 +169,15 @@ with tab_rec:
                     tags.append("✅ held-out item")
                 if i not in top[other][user][:K]:
                     tags.append("only in this list")
-                col.markdown(
+                st.markdown(
                     f"**{pos}. {titles[i]}**"
                     + (f"  ·  _{' · '.join(tags)}_" if tags else "")
                 )
                 if expl[i]:
                     for _, r, e, sup in expl[i]:
-                        col.markdown("- " + reason_md(r, e, sup))
+                        st.markdown("- " + reason_md(r, e, sup))
                 else:
-                    col.caption(
+                    st.caption(
                         "No KG link to the user's history with the selected relations."
                     )
 
