@@ -102,7 +102,7 @@ base = st.sidebar.selectbox(
     models,
     index=next((models.index(m) for m in ("LightGCN", "BPR-MF") if m in models), 0),
 )
-kg_default = next((m for m in ("KGAT w/o actor", "KGAT") if m in models), models[-1])
+kg_default = next((m for m in ("KGAT", "KGAT w/o actor") if m in models), models[-1])
 kgm = st.sidebar.selectbox("KG model", models, index=models.index(kg_default))
 K = st.sidebar.slider("List length", 5, meta["topk"], 10)
 all_rels = sorted(rel_id, key=rel_id.get)
